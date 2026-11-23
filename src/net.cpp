@@ -45,6 +45,7 @@ static bool requireAuth() {
 
 static void handleRoot() {
   if (!requireAuth()) return;
+  HeatLimits lim = heatLimits();
   static char page[2048];
   snprintf(page, sizeof(page),
            "<!DOCTYPE html><meta name=viewport content=\"width=device-width,initial-scale=1\">"
@@ -52,7 +53,13 @@ static void handleRoot() {
            "<style>body{font-family:sans-serif;max-width:32rem;margin:2rem auto;padding:0 1rem}"
            "pre{background:#f3f3f3;padding:.8rem;white-space:pre-wrap}"
            "button,input[type=submit]{font-size:1rem;padding:.5rem .8rem}</style>"
-           "<h1>Heating</h1><pre>%s</pre>"
+           "<h1>Heating</h1>"
+           "<h2>Limits</h2>"
+           "<p>Pumps on, rising: <b>%d</b> &deg;C<br>"
+           "Pumps off, falling: <b>%d</b> &deg;C<br>"
+           "Electric below: <b>%d</b> &deg;C</p>"
+           "<p>These are the saved setup values. Pumps start when the fireplace pipe reaches pumps-on, not when a pump pipe does.</p>"
+           "<pre>%s</pre>"
            "<h2>Firmware</h2>"
            "<form method=POST action=/ota-github "
            "onsubmit=\"return confirm('Install the latest firmware from GitHub? The board will reboot.')\">"
@@ -64,6 +71,7 @@ static void handleRoot() {
            "<p>Or upload a <code>firmware.bin</code> from a PlatformIO build.</p>"
            "<form method=POST action=/forget onsubmit=\"return confirm('Forget Wi-Fi and reboot into setup?')\">"
            "<button>Forget Wi-Fi</button></form>",
+           lim.hi, lim.lo, lim.el,
            heatingStatus());
   server.send(200, "text/html", page);
   finishHttp(server);

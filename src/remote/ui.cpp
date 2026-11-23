@@ -201,6 +201,11 @@ static void drawHome() {
   else snprintf(live, sizeof(live), "LIVE  %s", st.mode);
   centerText(live, 208, 2, modeCol);
 
+  char limits[48];
+  snprintf(limits, sizeof(limits), "on %d   off %d   electric %d",
+           st.hi ? st.hi : 65, st.lo ? st.lo : 55, st.el ? st.el : 35);
+  centerText(limits, 250, 1, COL_MUTED);
+
   char bits[48];
   if (st.udpFresh) {
     snprintf(bits, sizeof(bits), "valve %s  heat %s  P1 %s  P2 %s",
