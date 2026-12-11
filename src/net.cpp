@@ -1,3 +1,4 @@
+#include "mqtt_heat.h"
 #include "net.h"
 #include "udp_heat.h"
 
@@ -170,6 +171,7 @@ static void handleOtaGithub(WebServer &web) {
            "<p>Installing the latest firmware from GitHub. Keep power on. The board reboots when it finishes.</p>");
   finishHttp(web);
   otaBusy = true;
+  mqttHeatStop();
   String err;
   Serial.println(F("GitHub OTA: downloading latest firmware.bin"));
   if (installGithub(err)) {
@@ -185,6 +187,7 @@ static void handleUpdateUpload() {
   HTTPUpload &up = server.upload();
   if (up.status == UPLOAD_FILE_START) {
     otaBusy = true;
+    mqttHeatStop();
     Serial.printf("Web OTA: %s\n", up.filename.c_str());
     if (!Update.begin(UPDATE_SIZE_UNKNOWN)) Update.printError(Serial);
   } else if (up.status == UPLOAD_FILE_WRITE) {
@@ -206,6 +209,7 @@ static void startServices() {
   ArduinoOTA.setPassword(AUTH_PASS);
   ArduinoOTA.onStart([]() {
     otaBusy = true;
+    mqttHeatStop();
     Serial.println(F("ArduinoOTA start"));
   });
   ArduinoOTA.onEnd([]() { Serial.println(F("ArduinoOTA done")); });
@@ -264,6 +268,7 @@ void netSetup() {
   std::vector<const char *> menu = {"wifi", "custom", "update", "info", "sep", "restart", "exit"};
   wm.setMenu(menu);
 
+  mqttHeatSetup();
   Serial.println(F("Wi-Fi: saved network, or setup AP Heating-Setup / heatsetup at http://192.168.4.1"));
   if (wm.autoConnect(AP_SSID, AP_PASS)) {
     Serial.print(F("Wi-Fi connected "));
@@ -287,7 +292,10 @@ void netLoop() {
   if (servicesStarted) {
     server.handleClient();
     ArduinoOTA.handle();
-    if (!otaBusy) heatUdpLoop();
+    if (!otaBusy) {
+      heatUdpLoop();
+      mqttHeatLoop();
+    }
   }
 }
 

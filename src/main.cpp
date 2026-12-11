@@ -6,6 +6,8 @@
 #include <OneWire.h>
 #include <Preferences.h>
 #include <cstring>
+#include <math.h>
+#include "mqtt_heat.h"
 #include "net.h"
 #include "udp_heat.h"
 
@@ -140,6 +142,16 @@ static bool tempOk(float t) { return t > -50.0f && t < 125.0f; }
 static void formatTemp(char *dst, size_t n, bool present, float t) {
   if (present && tempOk(t)) snprintf(dst, n, "%.1f", t);
   else snprintf(dst, n, "--");
+}
+
+// MQTT uses 0.5 °C steps so a flickering DS18B20 does not publish every sample.
+static void mqttTemp(char *dst, size_t n, bool present, float t) {
+  if (!(present && tempOk(t))) {
+    snprintf(dst, n, "null");
+    return;
+  }
+  float q = roundf(t * 2.0f) / 2.0f;
+  snprintf(dst, n, "%.1f", q);
 }
 
 uint16_t relayMask = 0;
@@ -293,6 +305,22 @@ static void controlStep() {
            lim.hi, lim.lo, lim.el);
   heatUdpSetPacket(udpLine);
   heatUdpSendStatus();
+
+  char jt[8];
+  char ja[8];
+  char jb[8];
+  static char mqttPayload[320];
+  mqttTemp(jt, sizeof(jt), sensorOk, t);
+  mqttTemp(ja, sizeof(ja), extraCount > 0, ta);
+  mqttTemp(jb, sizeof(jb), extraCount > 1, tb);
+  snprintf(mqttPayload, sizeof(mqttPayload),
+           "{\"T\":%s,\"a\":%s,\"b\":%s,\"mode\":\"%s\",\"req\":\"%s\",\"t1\":%d,\"t2\":%d,"
+           "\"valve\":\"%s\",\"heat\":%d,\"p1\":%d,\"p2\":%d,\"hi\":%d,\"lo\":%d,\"el\":%d}",
+           jt, ja, jb, modeName, heatRequestName(),
+           tstat1 ? 1 : 0, tstat2 ? 1 : 0,
+           valveFireplace ? "FP" : "EL", heater ? 1 : 0, pump1 ? 1 : 0, pump2 ? 1 : 0,
+           lim.hi, lim.lo, lim.el);
+  mqttHeatNote(mqttPayload);
   Serial.println(statusLine);
 }
 

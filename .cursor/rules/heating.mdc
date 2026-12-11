@@ -17,3 +17,5 @@ Control logic lives in `controlStep()`:
 - JC3248W535C remote is `env:remote` (USB-C on the panel). Do not flash it through the C3 bridge. Pins and GUI constraints: `SCREEN.md`.
 
 Serial upload is through the C3 SuperMini at 115200 with no_reset. Do not flash C3 firmware here. Full flash/OTA notes: README.md.
+
+The relay publishes heating JSON to MQTT topic `heating/status` only when it changes. Topic `heating/mode` sets AUTO, ELECTRIC, or FIREPLACE and is stored like the remote. Broker login is gitignored `include/mqtt_secrets.h`. Do not commit that file or upload the built `firmware.bin` to a public release: the password is in the binary.
