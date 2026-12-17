@@ -46,7 +46,7 @@ Do not set `use_1200bps_touch` or pass `--before=no_reset` via `upload_flags` (P
 - `src/main.cpp` — 595 + heating state machine + boot click of relays 1–4
 - `src/net.cpp` / `net.h` — Wi-Fi manager, status page, OTA
 - `src/udp_heat.cpp` — UDP 4210 listen, broadcast status to 4211, persist `req`
-- `src/mqtt_heat.cpp` — TLS MQTT. Broker, user, and password are compiled from gitignored `include/mqtt_secrets.h`. Publishes retained JSON to `heating/status` only when it changes (temperatures in 0.5 °C steps). Subscribes to `heating/mode`; payload `AUTO`, `ELECTRIC`, or `FIREPLACE` (optional `MODE ` prefix) is saved like a remote button. Disconnects before OTA so the TLS handshake does not run beside the download.
+- `src/mqtt_heat.cpp` — TLS MQTT. Broker, user, and password are compiled from gitignored `include/mqtt_secrets.h`. Publishes retained JSON to `heating/status` only when it changes (temperatures in 0.5 °C steps). Subscribes to `heating/mode`; payload `AUTO`, `ELECTRIC`, `FIREPLACE`, or `BOOST` (optional `MODE ` prefix) is saved like a remote button. `BOOST` forces the electric valve, the heater, and both pumps on and ignores the thermostats. `heating/ota` payload `update` runs the same GitHub OTA as the portal button. Disconnects before OTA so the TLS handshake does not run beside the download.
 - `src/remote/` — JC3248W535C panel (Arduino_GFX, not LVGL). USB-C upload, `env:remote`. Setup page: IP, Wi-Fi reset, GitHub OTA (`remote.bin`)
 - `SCREEN.md` — panel SoC, QSPI/touch pins, flash, UDP. Read before editing `src/remote/`
 - `platformio.ini` — `env:relay` serial, `env:relay-ota` Wi-Fi, `env:remote` panel, `env:remote-ota` panel Wi-Fi

@@ -182,6 +182,20 @@ static void handleOtaGithub(WebServer &web) {
   Serial.println(err);
 }
 
+void netRequestGithubOta() {
+  if (otaBusy || WiFi.status() != WL_CONNECTED) return;
+  otaBusy = true;
+  mqttHeatStop();
+  String err;
+  Serial.println(F("MQTT OTA: downloading latest firmware.bin"));
+  if (installGithub(err)) {
+    delay(200);
+    ESP.restart();
+  }
+  otaBusy = false;
+  Serial.println(err);
+}
+
 static void handleUpdateUpload() {
   if (!server.authenticate(AUTH_USER, AUTH_PASS)) return;
   HTTPUpload &up = server.upload();

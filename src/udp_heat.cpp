@@ -52,7 +52,7 @@ static void clampLimits(char kind) {
 void heatUdpSetup() {
   prefs.begin("heat", false);
   uint8_t v = prefs.getUChar("req", HEAT_REQ_AUTO);
-  if (v > HEAT_REQ_FIREPLACE) v = HEAT_REQ_AUTO;
+  if (v > HEAT_REQ_BOOST) v = HEAT_REQ_AUTO;
   req = (HeatRequest)v;
   limHi = prefs.getUChar("hi", 65);
   limLo = prefs.getUChar("lo", 55);
@@ -73,7 +73,7 @@ void heatUdpOnWifi() {
 HeatRequest heatRequest() { return req; }
 
 void heatSetRequest(HeatRequest r) {
-  if (r > HEAT_REQ_FIREPLACE) r = HEAT_REQ_AUTO;
+  if (r > HEAT_REQ_BOOST) r = HEAT_REQ_AUTO;
   if (r == req) return;
   req = r;
   prefs.putUChar("req", (uint8_t)r);
@@ -106,6 +106,8 @@ const char *heatRequestName() {
       return "ELECTRIC";
     case HEAT_REQ_FIREPLACE:
       return "FIREPLACE";
+    case HEAT_REQ_BOOST:
+      return "BOOST";
     default:
       return "AUTO";
   }
@@ -140,6 +142,7 @@ static void handleCmd(char *buf, IPAddress ip) {
     if (sameToken(m, "AUTO")) heatSetRequest(HEAT_REQ_AUTO);
     else if (sameToken(m, "ELECTRIC")) heatSetRequest(HEAT_REQ_ELECTRIC);
     else if (sameToken(m, "FIREPLACE")) heatSetRequest(HEAT_REQ_FIREPLACE);
+    else if (sameToken(m, "BOOST")) heatSetRequest(HEAT_REQ_BOOST);
   } else if (strncmp(buf, "LIM ", 4) == 0) {
     const char *p = buf + 4;
     while (*p == ' ' || *p == '\t') p++;

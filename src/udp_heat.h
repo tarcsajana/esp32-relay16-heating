@@ -4,6 +4,7 @@ enum HeatRequest {
   HEAT_REQ_AUTO = 0,
   HEAT_REQ_ELECTRIC = 1,
   HEAT_REQ_FIREPLACE = 2,
+  HEAT_REQ_BOOST = 3,
 };
 
 void heatUdpSetup();

@@ -251,10 +251,16 @@ static void controlStep() {
   else if (t <= (float)lim.lo) dumpPumps = false;
 
   // Electric valve: heater and each pump follow their thermostat. No temp control.
+  // Boost: electric valve, heater and both pumps on, thermostats ignored.
   bool electricValve = (req == HEAT_REQ_ELECTRIC) ||
       (req == HEAT_REQ_AUTO && (!sensorOk || t < (float)lim.el));
 
-  if (electricValve) {
+  if (req == HEAT_REQ_BOOST) {
+    valveFireplace = false;
+    heater = true;
+    pump1 = true;
+    pump2 = true;
+  } else if (electricValve) {
     valveFireplace = false;
     heater = call;
     pump1 = tstat1;
@@ -268,7 +274,8 @@ static void controlStep() {
 
   applyOutputs(valveFireplace, heater, pump1, pump2);
 
-  const char *modeName = valveFireplace ? "FIREPLACE" : "ELECTRIC";
+  const char *modeName = (req == HEAT_REQ_BOOST) ? "BOOST"
+                          : (valveFireplace ? "FIREPLACE" : "ELECTRIC");
 
   char wifi[40];
   char temp[16];
