@@ -3,6 +3,8 @@
 #include <Arduino.h>
 #include <ArduinoOTA.h>
 #include <HTTPClient.h>
+#include <Preferences.h>
+#include <PubSubClient.h>
 #include <Update.h>
 #include <WebServer.h>
 #include <WiFi.h>
@@ -16,6 +18,13 @@ static const char *AUTH_USER = "admin";
 static const char *AUTH_PASS = "heatota";
 static const char *GITHUB_FIRMWARE =
     "https://github.com/tarcsajana/esp32-relay16-heating/releases/latest/download/firmware.bin";
+static const char *MQTT_HOST = "10.0.0.20";
+static const uint16_t MQTT_PORT = 1883;
+static const char *TOPIC_STATUS = "heating/status";
+static const char *TOPIC_BOOST = "heating/boost";
+static const char *TOPIC_BOOST_STATE = "heating/boost/state";
+static const char *TOPIC_OTA = "heating/ota";
+static const char *TOPIC_OTA_RESULT = "heating/ota/result";
 static const char PORTAL_OTA_BUTTON[] =
     "<form method='POST' action='/ota-github' "
     "onsubmit=\"return confirm('Install the latest firmware from GitHub? The board will reboot.')\">"
@@ -23,8 +32,17 @@ static const char PORTAL_OTA_BUTTON[] =
 
 static WiFiManager wm;
 static WebServer server(80);
+static WiFiClient mqttWifi;
+static PubSubClient mqtt(mqttWifi);
 static bool servicesStarted = false;
 static bool otaBusy = false;
+static bool boostOn = false;
+static bool mqttMsg = false;
+static bool otaRequested = false;
+static char mqttTopic[48];
+static char mqttPayload[180];
+static char otaUrl[180];
+static char statusJson[280];
 
 static bool requireAuth() {
   if (server.authenticate(AUTH_USER, AUTH_PASS)) return true;
@@ -77,13 +95,16 @@ static void handleUpdateDone() {
   otaBusy = false;
 }
 
-static bool installGithub(String &err) {
-  WiFiClientSecure client;
-  client.setInsecure();
+static bool installFromUrl(const char *url, String &err) {
+  bool secure = strncmp(url, "https://", 8) == 0;
+  WiFiClient plain;
+  WiFiClientSecure secureClient;
+  secureClient.setInsecure();
   HTTPClient http;
   http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
   http.setTimeout(20000);
-  if (!http.begin(client, GITHUB_FIRMWARE)) {
+  bool begun = secure ? http.begin(secureClient, url) : http.begin(plain, url);
+  if (!begun) {
     err = "Could not start download";
     return false;
   }
@@ -131,8 +152,84 @@ static bool installGithub(String &err) {
     err = String("Update end failed: ") + Update.errorString();
     return false;
   }
-  Serial.printf("GitHub OTA wrote %u bytes\n", (unsigned)written);
+  Serial.printf("OTA wrote %u bytes from %s\n", (unsigned)written, url);
   return true;
+}
+
+static void publishBoostState() {
+  if (!mqtt.connected()) return;
+  mqtt.publish(TOPIC_BOOST_STATE, boostOn ? "ON" : "OFF", true);
+}
+
+static void publishOtaResult(const char *msg) {
+  if (!mqtt.connected()) return;
+  mqtt.publish(TOPIC_OTA_RESULT, msg, false);
+}
+
+static void setBoost(bool on) {
+  if (boostOn == on) return;
+  boostOn = on;
+  Preferences prefs;
+  prefs.begin("heat", false);
+  prefs.putBool("boost", on);
+  prefs.end();
+  Serial.printf("Boost %s\n", on ? "ON" : "OFF");
+  publishBoostState();
+}
+
+static void onMqtt(char *topic, byte *payload, unsigned int len) {
+  if (len >= sizeof(mqttPayload)) len = sizeof(mqttPayload) - 1;
+  memcpy(mqttPayload, payload, len);
+  mqttPayload[len] = 0;
+  strncpy(mqttTopic, topic, sizeof(mqttTopic) - 1);
+  mqttTopic[sizeof(mqttTopic) - 1] = 0;
+  mqttMsg = true;
+}
+
+static void handleMqttMessage() {
+  if (!mqttMsg) return;
+  mqttMsg = false;
+  while (mqttPayload[0] == ' ') memmove(mqttPayload, mqttPayload + 1, strlen(mqttPayload));
+  size_t n = strlen(mqttPayload);
+  while (n > 0 && (mqttPayload[n - 1] == ' ' || mqttPayload[n - 1] == '\r' || mqttPayload[n - 1] == '\n')) {
+    mqttPayload[--n] = 0;
+  }
+
+  if (strcmp(mqttTopic, TOPIC_BOOST) == 0) {
+    if (strcasecmp(mqttPayload, "ON") == 0 || strcmp(mqttPayload, "1") == 0 ||
+        strcasecmp(mqttPayload, "BOOST") == 0 || strcasecmp(mqttPayload, "true") == 0) {
+      setBoost(true);
+    } else if (strcasecmp(mqttPayload, "OFF") == 0 || strcmp(mqttPayload, "0") == 0 ||
+               strcasecmp(mqttPayload, "AUTO") == 0 || strcasecmp(mqttPayload, "false") == 0) {
+      setBoost(false);
+    }
+    return;
+  }
+
+  if (strcmp(mqttTopic, TOPIC_OTA) == 0) {
+    if (strcasecmp(mqttPayload, "update") == 0 || strcasecmp(mqttPayload, "github") == 0) {
+      strncpy(otaUrl, GITHUB_FIRMWARE, sizeof(otaUrl) - 1);
+      otaUrl[sizeof(otaUrl) - 1] = 0;
+      otaRequested = true;
+    } else if (strncmp(mqttPayload, "http://", 7) == 0 || strncmp(mqttPayload, "https://", 8) == 0) {
+      strncpy(otaUrl, mqttPayload, sizeof(otaUrl) - 1);
+      otaUrl[sizeof(otaUrl) - 1] = 0;
+      otaRequested = true;
+    }
+  }
+}
+
+static void mqttReconnect() {
+  if (mqtt.connected() || WiFi.status() != WL_CONNECTED) return;
+  static uint32_t lastTry = 0;
+  if (millis() - lastTry < 5000) return;
+  lastTry = millis();
+  if (!mqtt.connect(HOSTNAME)) return;
+  mqtt.subscribe(TOPIC_BOOST);
+  mqtt.subscribe(TOPIC_OTA);
+  publishBoostState();
+  if (statusJson[0]) mqtt.publish(TOPIC_STATUS, statusJson, true);
+  Serial.println(F("MQTT connected"));
 }
 
 static void handleOtaGithub(WebServer &web) {
@@ -150,7 +247,7 @@ static void handleOtaGithub(WebServer &web) {
   otaBusy = true;
   String err;
   Serial.println(F("GitHub OTA: downloading latest firmware.bin"));
-  if (installGithub(err)) {
+  if (installFromUrl(GITHUB_FIRMWARE, err)) {
     delay(200);
     ESP.restart();
   }
@@ -193,6 +290,10 @@ static void startServices() {
   });
   ArduinoOTA.begin();
 
+  mqtt.setServer(MQTT_HOST, MQTT_PORT);
+  mqtt.setCallback(onMqtt);
+  mqtt.setBufferSize(512);
+
   server.on("/", HTTP_GET, handleRoot);
   server.on("/forget", HTTP_POST, handleForget);
   server.on("/ota-github", HTTP_POST, []() { handleOtaGithub(server); });
@@ -222,6 +323,11 @@ static void pollIo0() {
 }
 
 void netSetup() {
+  Preferences prefs;
+  prefs.begin("heat", true);
+  boostOn = prefs.getBool("boost", false);
+  prefs.end();
+
   pinMode(0, INPUT_PULLUP);
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
@@ -263,10 +369,35 @@ void netLoop() {
   if (servicesStarted) {
     server.handleClient();
     ArduinoOTA.handle();
+    if (!mqtt.connected()) mqttReconnect();
+    else mqtt.loop();
+    handleMqttMessage();
+    if (otaRequested && !otaBusy) {
+      otaRequested = false;
+      otaBusy = true;
+      String err;
+      Serial.printf("MQTT OTA: %s\n", otaUrl);
+      if (installFromUrl(otaUrl, err)) {
+        publishOtaResult("ok");
+        delay(200);
+        ESP.restart();
+      }
+      otaBusy = false;
+      Serial.println(err);
+      publishOtaResult(err.c_str());
+    }
   }
 }
 
 bool netOtaBusy() { return otaBusy; }
+
+bool netBoost() { return boostOn; }
+
+void netPublishStatus(const char *json) {
+  strncpy(statusJson, json, sizeof(statusJson) - 1);
+  statusJson[sizeof(statusJson) - 1] = 0;
+  if (servicesStarted && mqtt.connected()) mqtt.publish(TOPIC_STATUS, statusJson, true);
+}
 
 void netStatus(char *buf, size_t len) {
   if (otaBusy) {

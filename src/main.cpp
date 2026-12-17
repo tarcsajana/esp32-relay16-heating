@@ -101,7 +101,7 @@ void setup() {
   netSetup();
 }
 
-static char statusLine[180] = "starting";
+static char statusLine[240] = "starting";
 
 const char *heatingStatus() { return statusLine; }
 
@@ -128,6 +128,10 @@ static void controlStep() {
   // Electric only when the fireplace water is cold AND a room asks for heat.
   bool wantElectric = call && (!sensorOk || t <= T_FIRE_OFF);
 
+  // Boost ignores the room thermostats and the 35 °C electric gate.
+  // A latched fireplace dump still wins: heater stays off until the pipe cools.
+  bool boost = netBoost();
+
   bool valveFireplace;
   bool heater;
   bool pump1;
@@ -138,6 +142,11 @@ static void controlStep() {
     heater = false;
     pump1 = dumpPumps;
     pump2 = dumpPumps;
+  } else if (boost) {
+    valveFireplace = false;
+    heater = true;
+    pump1 = true;
+    pump2 = true;
   } else if (wantElectric) {
     valveFireplace = false;
     heater = true;
@@ -152,7 +161,9 @@ static void controlStep() {
 
   applyOutputs(valveFireplace, heater, pump1, pump2);
 
-  const char *modeName = fireDump ? "FIRE_DUMP" : (wantElectric ? "ELECTRIC" : "FIREPLACE");
+  const char *modeName = fireDump ? "FIRE_DUMP"
+                                   : (boost ? "BOOST" : (wantElectric ? "ELECTRIC" : "FIREPLACE"));
+  const char *reqName = boost ? "BOOST" : "AUTO";
 
   char wifi[40];
   char temp[16];
@@ -160,7 +171,7 @@ static void controlStep() {
   if (sensorOk) snprintf(temp, sizeof(temp), "%.1f", t);
   else snprintf(temp, sizeof(temp), "NO_SENSOR");
   snprintf(statusLine, sizeof(statusLine),
-           "T=%s  mode=%s  t1=%d t2=%d  valve=%s  heat=%d  p1=%d p2=%d  wifi=%s",
+           "T=%s  mode=%s  t1=%d t2=%d  valve=%s  heat=%d  p1=%d p2=%d  boost=%d  wifi=%s",
            temp,
            modeName,
            tstat1 ? 1 : 0,
@@ -169,8 +180,26 @@ static void controlStep() {
            heater ? 1 : 0,
            pump1 ? 1 : 0,
            pump2 ? 1 : 0,
+           boost ? 1 : 0,
            wifi);
   Serial.println(statusLine);
+
+  char json[280];
+  snprintf(json, sizeof(json),
+           "{\"T\":%s,\"mode\":\"%s\",\"req\":\"%s\",\"t1\":%d,\"t2\":%d,"
+           "\"valve\":\"%s\",\"heat\":%d,\"p1\":%d,\"p2\":%d,"
+           "\"hi\":75,\"lo\":55,\"el\":35,\"boost\":%d}",
+           sensorOk ? temp : "null",
+           modeName,
+           reqName,
+           tstat1 ? 1 : 0,
+           tstat2 ? 1 : 0,
+           valveFireplace ? "FP" : "EL",
+           heater ? 1 : 0,
+           pump1 ? 1 : 0,
+           pump2 ? 1 : 0,
+           boost ? 1 : 0);
+  netPublishStatus(json);
 }
 
 void loop() {

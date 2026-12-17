@@ -155,6 +155,18 @@ pio run -t upload -e relay-ota --upload-port 192.168.x.x
 
 Do not use the `relay` environment for this. `relay` is the serial bridge upload. `relay-ota` is the Wi-Fi upload. The partition table is `default.csv` (two app slots). OTA will fail if that is changed to a single huge app.
 
+**MQTT.** The board uses the broker at `10.0.0.20:1883`.
+
+| Topic | Direction | Payload |
+|---|---|---|
+| `heating/status` | board publishes, retained | JSON: `T`, `mode`, `req`, `t1`, `t2`, `valve`, `heat`, `p1`, `p2`, `hi`, `lo`, `el`, `boost` |
+| `heating/boost` | you publish | `ON` or `OFF` (also `1`/`0`). Saved on the board, so it survives a reboot |
+| `heating/boost/state` | board publishes, retained | `ON` or `OFF` |
+| `heating/ota` | you publish | `update` downloads the latest GitHub release. An `http://` or `https://` URL downloads that file instead |
+| `heating/ota/result` | board publishes | `ok`, or the error text |
+
+Boost turns the electric heater and both pumps on and does not look at the thermostats. If the fireplace pipe is in a dump (75 °C down to 35 °C), that still turns the heater off until the pipe has cooled. `mode` is `BOOST` only while boost is actually driving the relays. `req` stays `BOOST` for the whole time the latch is on.
+
 ## When it fails
 
 | What you see | What it means |

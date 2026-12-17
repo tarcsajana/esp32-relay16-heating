@@ -6,7 +6,7 @@ Sister folder (USB-TTL bridge only): `../esp32c3-usb-ttl-bridge`. Never flash `e
 
 ## Control logic (source of truth)
 
-Fireplace is the **default**. There is no user mode switch. Electric is automatic backup only.
+Fireplace is the **default**. Electric is automatic backup only. **Boost** is latched from MQTT `heating/boost` (`ON` / `OFF`) and kept in NVS.
 
 Thresholds on the DS18B20 at the fireplace pipe:
 
@@ -18,13 +18,16 @@ Thresholds on the DS18B20 at the fireplace pipe:
 
 Outputs:
 
-- **fireDump** (fireplace session, 75 °C → 35 °C): valve = fireplace, heater OFF. Pumps: both ON if `dumpPumps`, else **both OFF** (the 55–35 °C band). Ignore thermostats for pumps.
+- **fireDump** (fireplace session, 75 °C → 35 °C): valve = fireplace, heater OFF. Pumps: both ON if `dumpPumps`, else **both OFF** (the 55–35 °C band). Ignore thermostats and boost.
+- **Boost** (only when not in fireDump): valve = electric, heater ON, both pumps ON. Thermostats and the 35 °C gate are ignored.
 - **Electric**: only if a thermostat is calling **and** (`T ≤ 35 °C` or sensor missing). Valve = electric, heater ON. Pump1 = TSTAT1, pump2 = TSTAT2.
 - **Else** (default): valve = fireplace, heater OFF. Pump1 = TSTAT1, pump2 = TSTAT2.
 
-`call` = TSTAT1 OR TSTAT2 (heater enable only). Pumps are per-zone except during dump.
+`call` = TSTAT1 OR TSTAT2 (heater enable only). Pumps are per-zone except during dump and boost.
 
 Keep this in `controlStep()` in `src/main.cpp`. Do not go back to a user-selectable ELECTRIC/FIREPLACE mode or gang both pumps to one OR in normal operation.
+
+MQTT broker `10.0.0.20:1883`. Publish retained `heating/status`. Subscribe `heating/boost` and `heating/ota` (`update` installs the GitHub release; an `http://` or `https://` payload installs that `.bin`). State is `heating/boost/state` (`ON`/`OFF`). Result is `heating/ota/result`.
 
 ## Pins
 
@@ -54,4 +57,4 @@ Do not set `use_1200bps_touch` or pass `--before=no_reset` via `upload_flags` (P
 - `src/net.cpp` / `net.h` — Wi-Fi manager, status page, OTA
 - `platformio.ini` — `env:relay` serial, `env:relay-ota` Wi-Fi
 
-Status line: `T=  mode=FIRE_DUMP|ELECTRIC|FIREPLACE  t1= t2=  valve=FP|EL  heat=  p1=  p2=  wifi=`
+Status line: `T=  mode=FIRE_DUMP|BOOST|ELECTRIC|FIREPLACE  t1= t2=  valve=FP|EL  heat=  p1=  p2=  boost=  wifi=`
